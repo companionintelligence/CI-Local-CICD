@@ -599,3 +599,51 @@ def test_plan_marks_advisory_optional_and_where(tmp_path):
     assert describe_check(Check("spec:b", ["x"], cwd=tools), plan) == "x  (in tools)"
     assert describe_check(Check("spec:c", ["x"], cwd=plan.path), plan) == "x"
     assert describe_check(Check("spec", [], error="broken"), plan) == "cannot run: broken"
+
+
+class TestLiterateSpecTree:
+    def test_detects_check_spec_script_from_x_json(self, tmp_path):
+        root = tmp_path / "App"
+        root.mkdir()
+        (root / "x.json").write_text('{"mode":"typescript"}\n', encoding="utf-8")
+        (root / "package.json").write_text(
+            json.dumps({"name": "app", "packageManager": "pnpm@10.0.0", "scripts": {"check:spec": "agentctl spec check --repo ."}}),
+            encoding="utf-8",
+        )
+        plan = plan_for("App", root)
+        checks = [c for c in plan.checks if c.name == "spec:literate"]
+        assert len(checks) == 1
+        assert checks[0].advisory and not checks[0].required
+        assert checks[0].argv == ["pnpm", "run", "check:spec"]
+
+    def test_invalid_x_json_fails_slot(self, tmp_path):
+        root = tmp_path / "App"
+        root.mkdir()
+        (root / "x.json").write_text("{bad json", encoding="utf-8")
+        plan = plan_for("App", root)
+        assert [c.name for c in plan.checks] == ["spec"]
+        assert "x.json is invalid JSON" in plan.checks[0].error
+
+    def test_detects_spec_index_and_lock_without_x_json(self, tmp_path):
+        root = tmp_path / "App"
+        (root / "spec").mkdir(parents=True)
+        (root / "spec" / "index.md").write_text("# App\n", encoding="utf-8")
+        (root / "spec" / "lock.json").write_text('{"schema_version":1,"specs":{},"contracts":{},"unproved":{}}\n', encoding="utf-8")
+        (root / "package.json").write_text(
+            json.dumps({"name": "app", "scripts": {"spec:check": "agentctl spec stories --repo ."}}),
+            encoding="utf-8",
+        )
+        plan = plan_for("App", root)
+        checks = [c for c in plan.checks if c.name == "spec:literate"]
+        assert len(checks) == 1
+        assert checks[0].argv == ["npm", "run", "--silent", "spec:check"]
+
+    def test_does_not_duplicate_existing_literate_entry(self, tmp_path):
+        root = repo_with(tmp_path, entry("literate"))
+        (root / "x.json").write_text('{"mode":"typescript"}\n', encoding="utf-8")
+        (root / "package.json").write_text(
+            json.dumps({"name": "app", "scripts": {"check:spec": "agentctl spec check --repo ."}}),
+            encoding="utf-8",
+        )
+        plan = plan_for("Demo", root)
+        assert [c.name for c in plan.checks] == ["spec:literate"]
