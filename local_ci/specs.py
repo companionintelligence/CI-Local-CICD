@@ -25,9 +25,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .detect import Check, RepoPlan
+from .detect import Check, RepoPlan, _node_run, _read_json, detect_node_manager
 
 REGISTRY_FILE = ".agent-configs/specs.toml"
+X_CONFIG_FILE = "x.json"
+LITERATE_INDEX = "spec/index.md"
+SPEC_LOCK_FILE = "spec/lock.json"
 
 # `--only spec` selects `spec:<id>` for every entry, and `spec` itself, which
 # is the check an invalid registry becomes.
@@ -191,30 +194,83 @@ def _show(value: Any) -> str:
 
 
 def add_spec_checks(plan: RepoPlan, root: Path) -> None:
-    """Append the slot to ``plan``, reading the registry under ``root``."""
+    """Append the slot to ``plan``, reading the registry and literate spec tree under ``root``."""
     registry = load(root)
-    if registry is None:
-        return
-    if registry.problems:
-        plan.checks.append(Check(
-            SLOT, [],
-            error=f"{REGISTRY_FILE} is invalid: " + "; ".join(registry.problems),
-        ))
+    if registry is not None:
+        if registry.problems:
+            plan.checks.append(Check(
+                SLOT, [],
+                error=f"{REGISTRY_FILE} is invalid: " + "; ".join(registry.problems),
+            ))
+            return
+
+        planned = 0
+        for spec in registry.specs:
+            if spec.status == "planned":
+                planned += 1
+                continue
+            required = spec.gate == "required"
+            plan.checks.append(Check(
+                PREFIX + spec.id,
+                list(spec.check),
+                required=required,
+                advisory=not required,
+                cwd=root / spec.workdir if spec.workdir else root,
+                timeout=spec.timeout_seconds,
+            ))
+        if planned:
+            plan.notes.append(f"{planned} planned spec(s) in {REGISTRY_FILE}, not run")
+
+    _add_literate_spec_check(plan, root, registry)
+
+
+def _add_literate_spec_check(plan: RepoPlan, root: Path, registry: Optional[Registry]) -> None:
+    """Detect literate ``spec/**/*.md`` trees (``x.json`` or ``spec/index.md`` + ``spec/lock.json``)."""
+    x_path = root / X_CONFIG_FILE
+    has_x = os.path.lexists(x_path)
+    if has_x:
+        try:
+            parsed_x = json.loads(x_path.read_text(encoding="utf-8"))
+            if not isinstance(parsed_x, dict):
+                plan.checks.append(Check(SLOT, [], error=f"{X_CONFIG_FILE} must be a JSON object"))
+                return
+        except (OSError, json.JSONDecodeError) as exc:
+            plan.checks.append(Check(SLOT, [], error=f"{X_CONFIG_FILE} is invalid JSON: {exc}"))
+            return
+
+    has_literate = (root / LITERATE_INDEX).exists() and (root / SPEC_LOCK_FILE).exists()
+    if not has_x and not has_literate:
         return
 
-    planned = 0
-    for spec in registry.specs:
-        if spec.status == "planned":
-            planned += 1
-            continue
-        required = spec.gate == "required"
+    existing_ids = {spec.id for spec in registry.specs} if registry else set()
+    if "literate" in existing_ids:
+        return
+
+    pkg = _read_json(root / "package.json")
+    scripts = pkg.get("scripts") if isinstance(pkg.get("scripts"), dict) else {}
+    for script_name in ("check:spec", "spec:check"):
+        if isinstance(scripts.get(script_name), str) and scripts[script_name].strip():
+            manager = plan.manager or detect_node_manager(root, pkg)
+            plan.checks.append(Check(
+                f"{PREFIX}literate",
+                _node_run(manager, script_name),
+                required=False,
+                advisory=True,
+                cwd=root,
+                timeout=DEFAULT_TIMEOUT_SECONDS,
+            ))
+            return
+
+    import shutil
+    agentctl = shutil.which("agentctl")
+    if agentctl:
         plan.checks.append(Check(
-            PREFIX + spec.id,
-            list(spec.check),
-            required=required,
-            advisory=not required,
-            cwd=root / spec.workdir if spec.workdir else root,
-            timeout=spec.timeout_seconds,
+            f"{PREFIX}literate",
+            [agentctl, "spec", "stories", "--repo", "."],
+            required=False,
+            advisory=True,
+            cwd=root,
+            timeout=DEFAULT_TIMEOUT_SECONDS,
         ))
-    if planned:
-        plan.notes.append(f"{planned} planned spec(s) in {REGISTRY_FILE}, not run")
+    else:
+        plan.notes.append("literate spec tree detected; add check:spec script or install agentctl to run")
