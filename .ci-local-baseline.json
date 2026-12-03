@@ -334,22 +334,34 @@
       "ci.yml"
     ]
   },
-  "CI-WebXR-Time-Machine": {
-    "base": "main",
-    "billing": [],
-    "known": [
-      "ci.yml",
-      "deploy-cloudflare-pages-preview.yml",
-      "deploy-cloudflare-pages.yml",
-      "docker-publish.yml"
-    ]
-  },
   "CI-XR-Scan-Web-Unity": {
     "base": "main",
     "billing": [],
     "known": [
       "unity-tests.yml",
       "web-tests.yml"
+    ]
+  },
+  "Companion-Compass": {
+    "base": "main",
+    "billable_if_restored": [
+      "ci.yml",
+      "deploy-cloudflare-pages-preview.yml",
+      "docker-publish.yml"
+    ],
+    "billing": [],
+    "known": [
+      "ci.yml",
+      "deploy-cloudflare-pages-preview.yml",
+      "deploy-cloudflare-pages.yml",
+      "docker-publish.yml",
+      "native-release.yml"
+    ],
+    "live_billing": [],
+    "restore_cost": [
+      "ci.yml",
+      "deploy-cloudflare-pages-preview.yml",
+      "docker-publish.yml"
     ]
   },
   "Companion-Pipe": {
@@ -420,10 +432,17 @@
       "main.yaml"
     ]
   },
-  "ci-time-machine": {
+  "ZARCHIVE-ci-time-machine": {
     "base": "feat/m1-m2-initial-monorepo",
+    "billable_if_restored": [
+      "docker-publish.yml"
+    ],
     "billing": [],
     "known": [
+      "docker-publish.yml"
+    ],
+    "live_billing": [],
+    "restore_cost": [
       "docker-publish.yml"
     ]
   },
