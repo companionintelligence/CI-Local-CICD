@@ -1438,36 +1438,6 @@ _Could not read workflows: no .github/workflows on default branch_
 
 ---
 
-## ci-time-machine
-
-Default branch: `feat/m1-m2-initial-monorepo`
-
-### Test locally
-
-```bash
-ci-local run --repo ci-time-machine
-```
-
-Equivalent to:
-
-```bash
-pnpm install --frozen-lockfile
-pnpm run lint
-pnpm run typecheck
-pnpm run test
-pnpm run build
-```
-
-### Cut a release
-
-**Publish container** — `docker-publish.yml`
-
-```bash
-gh workflow run docker-publish.yml --repo companionintelligence/ci-time-machine --ref feat/m1-m2-initial-monorepo
-```
-
----
-
 ## CI-Tools-Cache-Mounts
 
 Default branch: `master`
@@ -1532,56 +1502,6 @@ gh workflow run ci.yml --repo companionintelligence/CI-WebXR-Scan-Meta --ref mai
 
 ---
 
-## CI-WebXR-Time-Machine
-
-Default branch: `main`
-
-### Test locally
-
-```bash
-ci-local run --repo CI-WebXR-Time-Machine
-```
-
-Equivalent to:
-
-```bash
-npm ci
-npm run --silent lint
-npm run --silent typecheck
-npm run --silent test
-npm run --silent build
-```
-
-### Run a check workflow on GitHub
-
-**CI** — `ci.yml`
-
-```bash
-gh workflow run ci.yml --repo companionintelligence/CI-WebXR-Time-Machine --ref main
-```
-
-### Cut a release
-
-**Deploy Cloudflare Pages Preview** — `deploy-cloudflare-pages-preview.yml`
-
-```bash
-gh workflow run deploy-cloudflare-pages-preview.yml --repo companionintelligence/CI-WebXR-Time-Machine --ref main
-```
-
-**Publish container** — `docker-publish.yml`
-
-```bash
-gh workflow run docker-publish.yml --repo companionintelligence/CI-WebXR-Time-Machine --ref main
-```
-
-### Still automatic
-
-These run without being asked - no action needed:
-
-- `deploy-cloudflare-pages.yml` on push
-
----
-
 ## CI-XR-Scan-Web-Unity
 
 Default branch: `main`
@@ -1619,6 +1539,83 @@ _Could not read workflows: no .github/workflows on default branch_
 Default branch: `main`
 
 _Could not read workflows: no .github/workflows on default branch_
+
+---
+
+## Companion-Compass
+
+Default branch: `main`
+
+### Test locally
+
+```bash
+ci-local run --repo Companion-Compass
+```
+
+Equivalent to:
+
+```bash
+npm ci
+npm run --silent lint
+npm run --silent typecheck
+npm run --silent test
+npm run --silent build
+bash scripts/assert-bundle-gate.sh
+npm run --silent test:e2e
+```
+
+### Spec checks
+
+From `.agent-configs/specs.toml`. Run only these with `ci-local run --repo Companion-Compass --only spec`. A required check fails the run; an advisory one is reported as a warning.
+
+- `spec:location-consent` (advisory): `npm run --silent spec:consent`
+- `spec:geodesy-vectors` (advisory): `npm run --silent spec:geodesy`
+- `spec:enu-origin-frame` (advisory): `node --experimental-strip-types --test tests/navigationSpec.node.test.ts`
+- `spec:literate` (advisory): `agentctl spec stories --repo .`
+
+### Run a check workflow on GitHub
+
+**CI** — `ci.yml`
+
+```bash
+gh workflow run ci.yml --repo companionintelligence/companion-compass --ref main
+```
+
+### Cut a release
+
+Dispatch these on a **release tag**, never on `main`: the workflow resolves its version from the ref it ran on, so a branch ref produces a version like `refs/heads/main` rather than a number. Tag the commit first, then dispatch on the tag:
+
+```bash
+git tag v2026.1.1 origin/main && git push origin v2026.1.1
+```
+
+(Naming the commit rather than checking it out keeps this working from a git worktree, where the default branch may already be checked out elsewhere.)
+
+**Deploy Cloudflare Pages Preview** — `deploy-cloudflare-pages-preview.yml`
+
+```bash
+gh workflow run deploy-cloudflare-pages-preview.yml --repo companionintelligence/companion-compass --ref <release-tag>
+```
+
+**Deploy Cloudflare Pages** — `deploy-cloudflare-pages.yml`
+
+```bash
+gh workflow run deploy-cloudflare-pages.yml --repo companionintelligence/companion-compass --ref <release-tag>
+```
+
+**Publish container** — `docker-publish.yml`
+
+```bash
+gh workflow run docker-publish.yml --repo companionintelligence/companion-compass --ref <release-tag>
+```
+
+**Native release** — `native-release.yml`
+
+```bash
+gh workflow run native-release.yml --repo companionintelligence/companion-compass --ref <release-tag> -f tag=<string> -f android_signing=auto
+```
+
+Required inputs: `tag` (Tag for the new pre-release, e.g. v0.2.0. It must not exist yet.)
 
 ---
 
@@ -2027,6 +2024,44 @@ flutter test
 
 ```bash
 gh workflow run main.yaml --repo companionintelligence/ZARCHIVE-CI-Mobile-Flutter --ref main
+```
+
+---
+
+## ZARCHIVE-ci-time-machine
+
+Default branch: `feat/m1-m2-initial-monorepo`
+
+### Test locally
+
+```bash
+ci-local run --repo ZARCHIVE-ci-time-machine
+```
+
+Equivalent to:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm run lint
+pnpm run typecheck
+pnpm run test
+pnpm run build
+```
+
+### Cut a release
+
+Dispatch these on a **release tag**, never on `feat/m1-m2-initial-monorepo`: the workflow resolves its version from the ref it ran on, so a branch ref produces a version like `refs/heads/feat/m1-m2-initial-monorepo` rather than a number. Tag the commit first, then dispatch on the tag:
+
+```bash
+git tag v2026.1.1 origin/feat/m1-m2-initial-monorepo && git push origin v2026.1.1
+```
+
+(Naming the commit rather than checking it out keeps this working from a git worktree, where the default branch may already be checked out elsewhere.)
+
+**Publish container** — `docker-publish.yml`
+
+```bash
+gh workflow run docker-publish.yml --repo companionintelligence/ZARCHIVE-ci-time-machine --ref <release-tag>
 ```
 
 ---
