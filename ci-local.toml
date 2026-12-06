@@ -32,6 +32,22 @@ keep = [
   # ship path, so they cost minutes on each matching PR. Kept live by owner decision
   # (companionintelligence/CI-Docs#339).
   "CI-Docs/docs-pr-checks.yml",
+
+  # Spec checks: `spec-check.yml`, written by `agentctl ci init --triggers pr`,
+  # runs on pull requests and on pushes to the default branch. Kept live only in
+  # public repositories, where GitHub does not bill standard hosted runners
+  # (owner decision, 2026-12-05). Anywhere else, a spec-check.yml with automatic
+  # triggers is gated like any other workflow. Patterns name clone folders, so
+  # both Companion-Memory clones are listed, and companion-scan-unity appears
+  # under its folder name.
+  "CI-Memory/spec-check.yml",
+  "Companion-Memory/spec-check.yml",
+  "Companion-Scan/spec-check.yml",
+  "Companion-Scan-Meta/spec-check.yml",
+  "CI-Spatial-Unity/spec-check.yml",
+  "companion-unity/spec-check.yml",
+  "CI-OpenClaw/spec-check.yml",
+  "CI-Hermes/spec-check.yml",
 ]
 
 # Gated even if a `keep` pattern would otherwise match. Use this for the
