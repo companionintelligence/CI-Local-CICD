@@ -716,7 +716,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="also cap artifact retention-days in the same PR",
     )
     ship_p.add_argument("--write-docs", action="store_true",
-                        help=f"also write a per-repo docs/CI.md")
+                        help="also write a per-repo docs/CI.md; a block kept by "
+                             "hand above its `Default branch` line stays")
     ship_p.add_argument("--no-gate", action="store_true",
                         help="skip trigger gating (e.g. concurrency-only PRs)")
     ship_p.add_argument("--concurrency", action="store_true",

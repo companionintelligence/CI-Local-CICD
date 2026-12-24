@@ -23,7 +23,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from .concurrency import add_concurrency
 from .detect import plan_for
-from .docs import render_repo_doc
+from .docs import kept_by_hand, render_repo_doc
 from .policy import Policy, classify
 from .retention import apply_retention
 from .verify import audit_worktree
@@ -339,11 +339,12 @@ def ship_repo(
             if audit.workflows:
                 doc = worktree / DOC_FILE
                 doc.parent.mkdir(parents=True, exist_ok=True)
+                old = doc.read_text(encoding="utf-8") if doc.exists() else ""
                 text = render_repo_doc(
                     audit, plan_for(repo, worktree, policy.override_for(repo)),
-                    repo_slug.split("/")[-1],
+                    repo_slug.split("/")[-1], kept_by_hand(old),
                 )
-                if not doc.exists() or doc.read_text(encoding="utf-8") != text:
+                if old != text:
                     doc.write_text(text, encoding="utf-8")
                     result.docs = True
 

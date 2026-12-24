@@ -223,15 +223,27 @@ access. `--ref` matters - the workflow file is read from that branch, so a
 workflow that only exists on your feature branch must be dispatched against it.
 
 Full cross-repo runbook: `CI-Local-CICD/RUNBOOK.md` (regenerate with
-`ci-local docs`). This file is generated - do not hand-edit.
+`ci-local docs`). This file is generated - do not hand-edit. Notes of your own go
+between the rule below and the `Default branch` line: a regeneration keeps them
+there, and nowhere else.
 
 ---
 
 """
 
 
-def render_repo_doc(audit, plan, slug: str) -> str:
-    """A standalone `docs/CI.md` for one repo.
+def kept_by_hand(doc: str) -> str:
+    """The block people keep in a `docs/CI.md`, up to the generated body.
+
+    It sits between the rule that ends the header and the `Default branch:`
+    line, where the generator itself writes nothing.
+    """
+    after_header = doc.partition("\n---\n")[2]
+    return after_header.rpartition("\nDefault branch: `")[0].strip("\n")
+
+
+def render_repo_doc(audit, plan, slug: str, kept: str = "") -> str:
+    """A standalone `docs/CI.md` for one repo, around the block ``kept``.
 
     Self-contained rather than a link to the central runbook: the runbook lives
     in a different private repo, and a pointer a dev cannot open is not
@@ -241,4 +253,6 @@ def render_repo_doc(audit, plan, slug: str) -> str:
     # Drop the duplicated `## <repo>` heading - the file is already about it.
     while body and (body[0].startswith("## ") or not body[0].strip()):
         body.pop(0)
+    if kept:
+        body = [kept, ""] + body
     return REPO_DOC_HEADER + "\n".join(body).rstrip() + "\n"
