@@ -119,6 +119,19 @@ class TestGateWorktree:
         policy = Policy(keep=["CI-Portal/deploy.yml"])
         assert gate_worktree(wt, "CI-Portal", policy) == ([], [], [])
 
+    def test_leaves_our_own_runners_alone(self, tmp_path):
+        """They cost nothing, and gating them stops checks nobody else runs."""
+        ours = MAPPING.replace("ubuntu-latest", "our-box")
+        assert ours != MAPPING
+        wt = self._worktree(tmp_path, {
+            "ours.yml": ours,
+            "mixed.yml": ours + "  b:\n    runs-on: ubuntu-latest\n",
+        })
+        policy = Policy(own_runners=["our-box"])
+        assert gate_worktree(wt, "CI-Portal", policy) == (["mixed.yml"], [], [])
+        kept = (wt / ".github/workflows/ours.yml").read_text(encoding="utf-8")
+        assert kept == ours
+
     def test_missing_workflows_dir(self, tmp_path):
         assert gate_worktree(tmp_path, "X", Policy()) == ([], [], [])
 

@@ -178,7 +178,8 @@ def render_repo(
                                       + (f" ({i.description})" if i.description else "")
                                       for i in required), ""]
 
-    automatic = [w for w in audit.workflows if w.status in ("BILLING", "kept")]
+    automatic = [w for w in audit.workflows
+                 if w.status not in ("gated", "manual")]
     if automatic:
         lines += ["### Still automatic", "",
                   "These run without being asked - no action needed:", ""]

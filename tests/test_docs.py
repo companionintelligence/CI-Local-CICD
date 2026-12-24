@@ -150,6 +150,14 @@ class TestRenderRepo:
         assert "### Still automatic" in out
         assert "- `deploy.yml` on push" in out
 
+    def test_automatic_workflows_that_cost_nothing_are_listed_too(self):
+        free = wf("types.yml", gated=False, triggers=["push"])
+        free.targets = [["self-hosted"]]
+        assert free.status == "free"
+        audit = RepoAudit("CI-Portal", "dev", workflows=[free])
+        out = "\n".join(render_repo(audit, None, "CI-Portal"))
+        assert "- `types.yml` on push" in out
+
     def test_repo_without_local_checks(self):
         audit = RepoAudit("CI-Docs", "main", workflows=[wf("ci.yml")])
         out = "\n".join(render_repo(audit, None, "CI-Docs"))

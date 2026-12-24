@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -278,6 +280,50 @@ class TestAuditWorktree:
         from local_ci.verify import audit_worktree
 
         assert audit_worktree(tmp_path, "X", Policy(), "main").workflows == []
+
+
+class TestOwnRunners:
+    """Our own runners start by themselves and cost nothing."""
+
+    OURS = "name: X\non:\n  push:\njobs:\n  a:\n    runs-on: our-box\n"
+    FILES = {"ours.yml": OURS, "mixed.yml": OURS + "  b:\n    runs-on: ubuntu-latest\n"}
+    POLICY = Policy(own_runners=["our-box"])
+
+    def _from_disk(self, tmp_path):
+        from local_ci.verify import audit_worktree
+
+        d = tmp_path / ".github" / "workflows"
+        d.mkdir(parents=True)
+        for name, text in self.FILES.items():
+            (d / name).write_text(text, encoding="utf-8")
+        return audit_worktree(tmp_path, "CI-Portal", self.POLICY, "dev")
+
+    def _from_github(self, monkeypatch):
+        from local_ci import verify
+
+        def gh(args):
+            if args[0] == "repo":
+                return 0, json.dumps({"defaultBranchRef": {"name": "dev"},
+                                      "isPrivate": True})
+            name = args[1].split("?")[0].rsplit("/", 1)[-1]
+            if name in self.FILES:
+                return 0, base64.b64encode(self.FILES[name].encode()).decode()
+            return 0, json.dumps([{"type": "file", "name": n} for n in self.FILES])
+
+        monkeypatch.setattr(verify, "_gh", gh)
+        return verify.audit_repo("org/CI-Portal", self.POLICY)
+
+    def test_not_counted_as_billing(self, tmp_path, monkeypatch):
+        for audit in (self._from_disk(tmp_path), self._from_github(monkeypatch)):
+            assert audit.counts == {"BILLING": 1, "free": 1}
+            assert [w.name for w in audit.billing] == ["mixed.yml"]
+            assert [w.name for w in audit.live_billing] == ["mixed.yml"]
+            assert [w.name for w in audit.billable_if_restored] == ["mixed.yml"]
+
+    def test_a_new_one_is_not_drift(self, tmp_path):
+        base = {"CI-Portal": {"base": "dev", "billing": [], "known": []}}
+        (drift,) = find_drift(base, snapshot([self._from_disk(tmp_path)]))
+        assert drift.workflows == ["mixed.yml"]
 
 
 # `on:` and `runs-on:` copied verbatim from the real file on
