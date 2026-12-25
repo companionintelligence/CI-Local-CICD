@@ -9,8 +9,9 @@ import pytest
 
 from local_ci import cli
 from local_ci.cli import build_parser, load_usage, main, workflow_files
+from local_ci.workflows import gate
 
-from .gitrepo import make_checkouts, requires_git
+from .gitrepo import commit, git, make_checkouts, requires_git
 from .test_workflows import MANUAL_ONLY, MAPPING
 
 USAGE_CSV = """\
@@ -133,6 +134,50 @@ class TestGateAndRestore:
         capsys.readouterr()
         run(workspace, policy_file, "gate", "--apply")
         assert "nothing to gate" in capsys.readouterr().out
+
+
+@requires_git
+class TestLinkedWorktree:
+    """A second checkout in the workspace, whose folder name the policy does not know."""
+
+    @pytest.fixture
+    def clone(self, tmp_path):
+        clone = make_checkouts(tmp_path / "ws").main
+        wf = clone / ".github" / "workflows"
+        wf.mkdir(parents=True)
+        # Something for `gate`, `restore` and `retention` each to rewrite.
+        (wf / "ci.yml").write_text(
+            MAPPING + "    steps:\n      - uses: actions/upload-artifact@v4\n",
+            encoding="utf-8")
+        (wf / "gated.yml").write_text(gate(MAPPING)[0], encoding="utf-8")
+        commit(clone, "workflows", ".github")
+        git(clone, "worktree", "add", "-q", "-b", "other", str(clone.parent / "Demo-other"))
+        return clone
+
+    @pytest.mark.parametrize("argv", [
+        ["audit"], ["gate", "--apply"], ["restore", "--apply"], ["retention", "--apply"],
+        ["verify"], ["docs", "--output", "RUNBOOK.md"],
+    ], ids=lambda argv: argv[0])
+    def test_commands_that_apply_the_policy_skip_it(
+        self, clone, tmp_path, monkeypatch, capsys, argv
+    ):
+        audited = []
+        monkeypatch.setattr(cli, "audit_all", lambda pairs, policy: audited.extend(pairs) or [])
+        monkeypatch.chdir(tmp_path)
+        assert run(clone.parent, tmp_path / "none.toml", *argv) == 0
+        assert (f"Demo-other: skipped (linked worktree of {clone})"
+                in capsys.readouterr().out)
+        if argv[0] in ("verify", "docs"):
+            assert [name for name, _ in audited] == ["Demo"]
+        # Its files are as committed, where the clone's were rewritten.
+        assert git(clone.parent / "Demo-other", "status", "--porcelain").stdout == ""
+        rewritten = git(clone, "status", "--porcelain", "--", ".github").stdout != ""
+        assert rewritten == ("--apply" in argv)
+
+    def test_plan_still_takes_it(self, clone, tmp_path, capsys):
+        """Its code is its own, so there is something to check."""
+        run(clone.parent, tmp_path / "none.toml", "plan")
+        assert "Demo-other  [" in capsys.readouterr().out
 
 
 class TestRunCommand:

@@ -21,11 +21,11 @@ import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterator, List, Optional, Tuple
 
 from . import __version__
 from .detect import discover_repos, plan_for, resolve_checkout
-from .hooks import DEFAULT_CHECKS, unstable_location
+from .hooks import DEFAULT_CHECKS, hook_dirs, unstable_location
 from .hooks import install as install_hook
 from .hooks import status as hook_status
 from .hooks import uninstall as uninstall_hook
@@ -111,14 +111,32 @@ def unmatched_repos(
     return sorted(totals.items(), key=lambda kv: -kv[1])
 
 
+def policy_repos(
+    workspace: Path, policy: Policy, only: Optional[List[str]]
+) -> Iterator[Path]:
+    """The repositories in scope, for a command that applies the policy to them.
+
+    A linked worktree is another checkout of a repository, not one of its own.
+    The policy knows a repository by its clone folder, so the ``keep`` and
+    ``exclude`` entries for it do not match the worktree's folder name.
+    """
+    for repo_path in discover_repos(workspace, only):
+        if policy.is_excluded(repo_path.name):
+            continue
+        # Only where `.git` is a file: asking git about every clone takes seconds.
+        dirs = hook_dirs(repo_path) if (repo_path / ".git").is_file() else None
+        if dirs is not None and dirs.linked:
+            print(f"  ~ {repo_path.name}: skipped (linked worktree of {dirs.main_clone})")
+            continue
+        yield repo_path
+
+
 def collect_decisions(
     workspace: Path, policy: Policy, only: Optional[List[str]]
 ) -> List[Tuple[Path, "object"]]:
     """Classify every workflow in scope, pairing each decision with its file."""
     out = []
-    for repo_path in discover_repos(workspace, only):
-        if policy.is_excluded(repo_path.name):
-            continue
+    for repo_path in policy_repos(workspace, policy, only):
         for wf in workflow_files(repo_path):
             try:
                 text = read_workflow(wf)
@@ -318,9 +336,7 @@ def cmd_retention(args: argparse.Namespace) -> int:
     """Cap artifact retention. Storage is billed wherever the job ran."""
     policy = Policy.load(args.policy)
     total = files = 0
-    for repo_path in discover_repos(args.workspace, args.repo):
-        if policy.is_excluded(repo_path.name):
-            continue
+    for repo_path in policy_repos(args.workspace, policy, args.repo):
         for wf in workflow_files(repo_path):
             text = read_workflow(wf)
             new_text, changes = apply_retention(text, days=args.days)
@@ -351,9 +367,7 @@ def cmd_ship(args: argparse.Namespace) -> int:
     worktree_root.mkdir(parents=True, exist_ok=True)
 
     shipped = failed = 0
-    for repo_path in discover_repos(args.workspace, args.repo):
-        if policy.is_excluded(repo_path.name):
-            continue
+    for repo_path in policy_repos(args.workspace, policy, args.repo):
         result = ship_repo(
             repo_path, policy, worktree_root, usage=usage,
             branch=args.branch, apply=args.apply,
@@ -393,9 +407,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     usage = load_usage(args.usage) if args.usage else {}
 
     pairs = []
-    for repo_path in discover_repos(args.workspace, args.repo):
-        if policy.is_excluded(repo_path.name):
-            continue
+    for repo_path in policy_repos(args.workspace, policy, args.repo):
         remote = subprocess.run(
             ["git", "-C", str(repo_path), "remote", "get-url", "origin"],
             capture_output=True, text=True,
@@ -521,8 +533,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
 def cmd_docs(args: argparse.Namespace) -> int:
     """Regenerate the developer runbook from the live default branches."""
     policy = Policy.load(args.policy)
-    repos = [p for p in discover_repos(args.workspace, args.repo)
-             if not policy.is_excluded(p.name)]
+    repos = list(policy_repos(args.workspace, policy, args.repo))
     slugs = {p.name: policy.github_name(p.name) for p in repos}
     pairs = [(p.name, f"companionintelligence/{slugs[p.name]}") for p in repos]
 

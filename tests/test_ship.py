@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import functools
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from local_ci import cli
 from local_ci.policy import Policy
 from local_ci.ship import (
     BRANCH,
@@ -392,6 +394,25 @@ class TestWithRealGit:
         result = ship_repo(clone, Policy(), Path("wt"), run=real_git)
         assert theirs.exists()
         assert result.status == "dry-run"
+
+    def test_a_linked_worktree_is_not_shipped(self, clone, tmp_path, monkeypatch, capsys):
+        """`keep` does not know its folder name, so its run pushed the same
+        branch again with the deploy gated."""
+        git(clone, "worktree", "add", "-q", "-b", "other", str(clone.parent / "Demo-other"))
+        policy = tmp_path / "policy.toml"
+        policy.write_text('[workflows]\nkeep = ["Demo/deploy.yml"]\n', encoding="utf-8")
+        monkeypatch.setattr(cli, "ship_repo", functools.partial(ship_repo, run=real_git))
+        cli.main(["--workspace", str(clone.parent), "--policy", str(policy),
+                  "ship", "--apply", "--worktree-root", str(tmp_path / "wt")])
+        out = capsys.readouterr().out
+        assert f"Demo-other: skipped (linked worktree of {clone})" in out
+        assert "opened 1 PR(s); 0 failed." in out
+
+        def pushed(name):
+            return git(clone, "show", f"origin/{BRANCH}:.github/workflows/{name}").stdout
+
+        assert "ci-local:gated" in pushed("ci.yml")
+        assert pushed("deploy.yml") == MAPPING
 
 
 UPLOADER = """\

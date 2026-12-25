@@ -612,7 +612,10 @@ def resolve_checkout(path: Path) -> Checkout:
 
 
 def discover_repos(workspace: Path, only: Optional[List[str]] = None) -> List[Path]:
-    """Every immediate subdirectory of the workspace that is a git repo."""
+    """Every immediate subdirectory of the workspace that is a git checkout.
+
+    That includes linked worktrees, which ``cli.policy_repos`` leaves out.
+    """
     repos = []
     for child in sorted(workspace.iterdir()):
         if not child.is_dir() or not (child / ".git").exists():
