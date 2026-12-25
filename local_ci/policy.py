@@ -1,7 +1,8 @@
 """Decide which workflows get gated to manual and which keep their triggers.
 
 The default stance is "gate it" - the point of this tooling is to stop paying
-for hosted minutes. The one override is a ``keep`` pattern in ``ci-local.toml``,
+for hosted minutes. A workflow whose jobs all run on our own runners costs none,
+so it is left alone. The one override is a ``keep`` pattern in ``ci-local.toml``,
 seeded with the deploy and release paths, because those are how software
 actually ships and they are a small slice of the bill.
 
@@ -20,15 +21,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from .workflows import PRESERVED_TRIGGERS, declared_triggers, is_gated
+from .billing import SELF_HOSTED, classify_billing
+from .workflows import (
+    MANUAL_TRIGGERS,
+    PRESERVED_TRIGGERS,
+    declared_triggers,
+    is_gated,
+    runner_targets,
+)
 
 DEFAULT_POLICY_FILE = "ci-local.toml"
 
 # Substrings that mark a workflow as part of the ship path rather than the test
 # path. Used only to explain a decision and to seed a new policy file.
 SHIP_HINTS = ("deploy", "release", "publish", "pages", "provenance")
-
-MANUAL_TRIGGERS = {"workflow_dispatch", "repository_dispatch"}
 
 
 @dataclass
@@ -37,6 +43,8 @@ class Policy:
 
     keep: List[str] = field(default_factory=list)
     force_gate: List[str] = field(default_factory=list)
+    # Runner labels that only our own machines carry, besides `self-hosted`.
+    own_runners: List[str] = field(default_factory=list)
     # Local clone directory -> GitHub repository name. Renames on GitHub do not
     # rename the clone, and the billing report only knows the GitHub name.
     aliases: Dict[str, str] = field(default_factory=dict)
@@ -55,6 +63,7 @@ class Policy:
         return cls(
             keep=list(section.get("keep", [])),
             force_gate=list(section.get("force_gate", [])),
+            own_runners=list(data.get("runners", {}).get("own", [])),
             aliases=dict(data.get("repos", {}).get("aliases", {})),
             exclude=list(data.get("repos", {}).get("exclude", [])),
             checks={
@@ -79,6 +88,19 @@ class Policy:
 
     def matches_force_gate(self, ident: str) -> Optional[str]:
         return _first_match(ident, self.force_gate)
+
+    def runner_targets(self, text: str) -> List[List[str]]:
+        """Each job's ``runs-on`` labels, with our own runners marked.
+
+        A job on a label from ``own_runners`` gets ``self-hosted`` added, which
+        :mod:`local_ci.billing` already knows to be free. GitHub ignores case in
+        labels, so this does too.
+        """
+        own = {label.lower() for label in self.own_runners}
+        return [
+            [SELF_HOSTED, *group] if own & {x.lower() for x in group} else group
+            for group in runner_targets(text)
+        ]
 
 
 def _first_match(ident: str, patterns: List[str]) -> Optional[str]:
@@ -156,6 +178,10 @@ def classify(repo: str, workflow: str, text: str, policy: Policy) -> Decision:
     kept = policy.matches_keep(ident)
     if kept:
         return Decision(repo, workflow, "keep", f"keep `{kept}`", triggers)
+
+    verdict = classify_billing(triggers, policy.runner_targets(text))
+    if not verdict.billable:
+        return Decision(repo, workflow, "keep", verdict.reason, triggers)
 
     return Decision(repo, workflow, "gate", "billable triggers", triggers)
 

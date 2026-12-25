@@ -150,6 +150,14 @@ class TestRenderRepo:
         assert "### Still automatic" in out
         assert "- `deploy.yml` on push" in out
 
+    def test_automatic_workflows_that_cost_nothing_are_listed_too(self):
+        free = wf("types.yml", gated=False, triggers=["push"])
+        free.targets = [["self-hosted"]]
+        assert free.status == "free"
+        audit = RepoAudit("CI-Portal", "dev", workflows=[free])
+        out = "\n".join(render_repo(audit, None, "CI-Portal"))
+        assert "- `types.yml` on push" in out
+
     def test_repo_without_local_checks(self):
         audit = RepoAudit("CI-Docs", "main", workflows=[wf("ci.yml")])
         out = "\n".join(render_repo(audit, None, "CI-Docs"))
@@ -239,3 +247,44 @@ class TestRepoDoc:
         audit = RepoAudit("X", "main", workflows=[wf("ci.yml")])
         out = render_repo_doc(audit, None, "X")
         assert out.endswith("\n") and not out.endswith("\n\n")
+
+
+class TestKeptByHand:
+    """People keep notes above `Default branch:`; regenerating must not drop them."""
+
+    # A rule of its own must not end the block early.
+    BLOCK = "## Ours\n\nFirst.\n\n---\n\n```yaml\n---\n```\n\nLast.\n\n---"
+
+    def _doc(self, kept="", name="ci.yml"):
+        from local_ci.docs import render_repo_doc
+
+        audit = RepoAudit("X", "main", workflows=[wf(name)])
+        return render_repo_doc(audit, None, "X", kept)
+
+    def test_block_survives_a_regeneration(self):
+        from local_ci.docs import kept_by_hand
+
+        old = self._doc(self.BLOCK, name="old.yml")
+        new = self._doc(kept_by_hand(old), name="new.yml")
+        assert f"---\n\n{self.BLOCK}\n\nDefault branch: `main`" in new
+        assert "new.yml" in new and "old.yml" not in new
+
+    def test_regenerating_twice_changes_nothing(self):
+        from local_ci.docs import kept_by_hand
+
+        once = self._doc(self.BLOCK)
+        assert self._doc(kept_by_hand(once)) == once
+
+    def test_block_without_a_closing_rule_is_kept(self):
+        from local_ci.docs import kept_by_hand
+
+        assert kept_by_hand(self._doc("Just a line.")) == "Just a line."
+
+    def test_nothing_is_kept_where_nobody_wrote(self):
+        from local_ci.docs import kept_by_hand
+
+        assert kept_by_hand(self._doc()) == ""
+        assert kept_by_hand("") == ""
+
+    def test_the_header_says_where_notes_are_safe(self):
+        assert "Notes of your own" in self._doc().partition("\n---\n")[0]

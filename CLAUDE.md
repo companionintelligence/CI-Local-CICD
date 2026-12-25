@@ -32,7 +32,7 @@ pip install pytest pyyaml
 # no dev server — it's a CLI you invoke directly, not a service
 
 # Run tests (gated by .github/workflows/pr-gate.yml)
-python3 -m pytest -q            # from repo root; 684 tests, 40-50s on a dev Mac (2026-11-26)
+python3 -m pytest -q            # from repo root; 715 tests, about 70s on a dev Mac (2026-12-24)
 
 # Build for production
 # no build step — nothing is compiled or bundled

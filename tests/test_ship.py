@@ -119,6 +119,19 @@ class TestGateWorktree:
         policy = Policy(keep=["CI-Portal/deploy.yml"])
         assert gate_worktree(wt, "CI-Portal", policy) == ([], [], [])
 
+    def test_leaves_our_own_runners_alone(self, tmp_path):
+        """They cost nothing, and gating them stops checks nobody else runs."""
+        ours = MAPPING.replace("ubuntu-latest", "our-box")
+        assert ours != MAPPING
+        wt = self._worktree(tmp_path, {
+            "ours.yml": ours,
+            "mixed.yml": ours + "  b:\n    runs-on: ubuntu-latest\n",
+        })
+        policy = Policy(own_runners=["our-box"])
+        assert gate_worktree(wt, "CI-Portal", policy) == (["mixed.yml"], [], [])
+        kept = (wt / ".github/workflows/ours.yml").read_text(encoding="utf-8")
+        assert kept == ours
+
     def test_missing_workflows_dir(self, tmp_path):
         assert gate_worktree(tmp_path, "X", Policy()) == ([], [], [])
 
@@ -501,6 +514,39 @@ class TestShipWithConcurrency:
         body = pr_body("CI-Portal", [], 0.0, [], ["deploy.yml"])
         assert "cancel-in-progress: false" in body
         assert "## Concurrency added" in body
+
+
+class TestShipDocs:
+    def test_write_docs_keeps_the_block_written_by_hand(self, tmp_path):
+        """It used to replace the whole file, hand-written block included."""
+        repo = tmp_path / "CI-Portal"
+        repo.mkdir()
+        wt_root = tmp_path / "wt"
+        doc = wt_root / "CI-Portal" / "docs" / "CI.md"
+
+        def seed(argv, cwd):
+            if argv[:3] == ["git", "worktree", "add"]:
+                d = wt_root / "CI-Portal" / ".github" / "workflows"
+                d.mkdir(parents=True)
+                (d / "release.yml").write_text(MANUAL_ONLY, encoding="utf-8")
+                doc.parent.mkdir()
+                doc.write_text("# Old header\n\n---\n\n## By hand\n\nNote.\n\n"
+                               "---\n\nDefault branch: `dev`\n\nOld body.\n",
+                               encoding="utf-8")
+
+        run = FakeRunner(
+            {("git", "remote", "get-url"): CommandResult(
+                0, "https://github.com/org/CI-Portal.git\n"),
+             ("gh", "repo", "view"): CommandResult(0, "dev\n")},
+            on_call=seed,
+        )
+        result = ship_repo(repo, Policy(), wt_root, write_docs=True, run=run)
+        assert result.docs
+        text = doc.read_text(encoding="utf-8")
+        assert text.startswith("# Running CI for this repo")
+        assert "---\n\n## By hand\n\nNote.\n\n---\n\nDefault branch: `dev`" in text
+        assert "release.yml" in text
+        assert "Old body." not in text
 
 
 class TestGatingCanBeDisabled:

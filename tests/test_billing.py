@@ -90,6 +90,13 @@ class TestClassifyBilling:
         assert v.billable
         assert v.multiplier == 10
 
+    def test_unnamed_runner_next_to_a_self_hosted_job_bills(self):
+        """One job on our metal cannot vouch for a reusable workflow's runner."""
+        v = classify_billing(["push"], [["self-hosted"], []])
+        assert v.billable
+        assert v.reason == "automatic triggers, runner unknown"
+        assert v.multiplier == 1
+
     def test_label_conjunction_naming_an_os_is_still_self_hosted(self):
         """`runs-on: [self-hosted, macos-test]` is ONE self-hosted machine.
 

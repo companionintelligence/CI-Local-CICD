@@ -373,6 +373,26 @@ class TestRunnerTargets:
             "  b:\n    runs-on: ubuntu-latest\n"
         ) == [["ubuntu-latest"], ["ubuntu-latest"]]
 
+    def test_reusable_workflow_call_is_a_job_on_an_unnamed_runner(self):
+        """It runs wherever the callee says, so it must not just disappear.
+        A step's `uses:` is not a job."""
+        from local_ci.workflows import runner_targets
+
+        assert runner_targets(
+            "jobs:\n  a:\n    runs-on: self-hosted\n    steps:\n"
+            "      - uses: actions/checkout@v4\n"
+            "      - name: Local action\n        uses: ./.github/actions/x\n"
+            "  b:\n    uses: ./.github/workflows/build.yml\n"
+            "  c:\n    uses: 'org/repo/.github/workflows/build.yml@v1'\n"
+        ) == [["self-hosted"], [], []]
+
+    def test_runs_on_mapping_is_a_job_on_an_unnamed_runner(self):
+        from local_ci.workflows import runner_targets
+
+        assert runner_targets(
+            "jobs:\n  a:\n    runs-on:\n      group: big\n    steps: []\n"
+        ) == [[]]
+
 
 CRLF = "name: X\r\non:\r\n  push:\r\n    branches: [main]\r\njobs:\r\n  a: 1\r\n"
 TRAILING_BLANK = "name: X\non:\n  push:\n    branches: [main]\njobs:\n  a: 1\n\n"

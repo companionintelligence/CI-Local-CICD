@@ -57,6 +57,14 @@ force_gate = [
   "CI-Hub/nightly-release.yml",
 ]
 
+[runners]
+# Labels that only our own runners carry. GitHub bills no minutes there, so a
+# workflow whose jobs all run on them keeps its automatic triggers and is not
+# counted as billed. `self-hosted` always counts and needs no entry. One job on a
+# GitHub-hosted runner, or one call to a reusable workflow, and the workflow is
+# gated like any other. `force_gate` still wins.
+own = ["critical-journeys"]
+
 [repos]
 # Local clone directory -> GitHub repository name. A rename on GitHub does not
 # rename the clone, and the usage report only knows the GitHub name, so without

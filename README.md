@@ -127,8 +127,8 @@ billing" — a repo whose only automatic workflow is a kept deploy has an empty
 budgets against `live_billing`.
 
 Cost is weighted by runner OS, not by workflow count — Linux 1x, Windows 2x,
-macOS 10x — and minutes are free on self-hosted runners and on public repos
-using standard runners.
+macOS 10x — and minutes are free on our own runners (`self-hosted`, or a label
+in `runners.own`) and on public repos using standard runners.
 
 An idle live-billing workflow is still live-billing: it bills the moment
 someone pushes. Activity ranks retirement candidates; it never reclassifies
@@ -185,6 +185,7 @@ workflows keep working for their callers.
 |---|---|
 | `workflows.keep` | Globs left on their automatic triggers — deploy-on-merge and tag-triggered release paths |
 | `workflows.force_gate` | Gated even if `keep` matches — scheduled builds, publish workflows that also fire on every PR |
+| `runners.own` | Labels only our own runners carry, besides `self-hosted`. A workflow whose jobs all run on them costs no minutes, so it keeps its triggers and is not counted as billed |
 | `repos.aliases` | Clone directory → GitHub repo name, for repos renamed upstream (`CI-Applet` → `CI-Capture`) |
 | `checks.<repo>` | `workdir`, `commands`, or `skip` for layouts the detector can't read off disk |
 

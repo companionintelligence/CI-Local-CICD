@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from local_ci.policy import Policy, classify, looks_like_ship_path
+from local_ci.cli import REPO_ROOT
+from local_ci.policy import (
+    DEFAULT_POLICY_FILE,
+    Policy,
+    classify,
+    looks_like_ship_path,
+)
 
 from .test_workflows import MANUAL_ONLY, MAPPING, REUSABLE
 
@@ -12,7 +18,17 @@ POLICY_TOML = """\
 [workflows]
 keep = ["CI-Portal/deploy.yml", "Companion-Pipe/release-*.yml"]
 force_gate = ["CI-Hub/nightly-release.yml"]
+
+[runners]
+own = ["our-box"]
 """
+
+
+def on_push(*jobs):
+    """A workflow that starts on push; each argument is one job's key line."""
+    return "name: X\non:\n  push:\njobs:\n" + "".join(
+        f"  job{i}:\n    {line}\n" for i, line in enumerate(jobs)
+    )
 
 
 @pytest.fixture
@@ -27,6 +43,7 @@ class TestPolicyLoading:
         loaded = Policy.load(tmp_path / "absent.toml")
         assert loaded.keep == []
         assert loaded.force_gate == []
+        assert loaded.own_runners == []
         assert loaded.source is None
 
     def test_patterns_are_globs(self, policy):
@@ -86,6 +103,49 @@ class TestClassify:
     def test_ident_is_repo_slash_workflow(self, policy):
         decision = classify("CI-Server", "ci.yml", MAPPING, policy)
         assert decision.ident == "CI-Server/ci.yml"
+
+
+class TestOwnRunners:
+    """Minutes on our own runners are free, so there is nothing to gate."""
+
+    @pytest.mark.parametrize("jobs", [
+        ["runs-on: our-box"],
+        ["runs-on: Our-Box"],  # GitHub ignores case in labels
+        ["runs-on: [our-box, linux]"],
+        ["runs-on: self-hosted"],
+        ["runs-on: our-box", "runs-on: [self-hosted, gpu]"],
+    ])
+    def test_a_workflow_only_on_our_runners_is_left_alone(self, policy, jobs):
+        decision = classify("CI-Portal", "types.yml", on_push(*jobs), policy)
+        assert decision.action == "keep"
+        assert not decision.will_change
+        assert decision.reason == "self-hosted runners only"
+
+    @pytest.mark.parametrize("other", [
+        "runs-on: ubuntu-latest",
+        "runs-on: ${{ matrix.os }}",
+        "runs-on: our-box-2",
+        "uses: ./.github/workflows/build.yml",
+    ])
+    def test_one_job_elsewhere_and_it_is_gated(self, policy, other):
+        text = on_push("runs-on: our-box", other)
+        assert classify("CI-Portal", "types.yml", text, policy).action == "gate"
+
+    def test_an_unlisted_label_is_gated(self):
+        text = on_push("runs-on: our-box")
+        assert classify("CI-Portal", "types.yml", text, Policy()).action == "gate"
+
+    def test_force_gate_still_wins(self, policy):
+        text = on_push("runs-on: our-box")
+        decision = classify("CI-Hub", "nightly-release.yml", text, policy)
+        assert decision.action == "gate"
+
+    def test_the_shipped_policy_names_our_runner(self):
+        """Checks that start on every push run there. Without the entry,
+        `ship --apply` switches them to manual and nobody is told."""
+        shipped = Policy.load(REPO_ROOT / DEFAULT_POLICY_FILE)
+        text = on_push("runs-on: critical-journeys")
+        assert classify("CI-Portal", "types.yml", text, shipped).action == "keep"
 
 
 @pytest.mark.parametrize(

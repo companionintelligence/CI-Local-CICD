@@ -26,8 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List, Sequence
 
-from .policy import MANUAL_TRIGGERS
-from .workflows import PRESERVED_TRIGGERS
+from .workflows import MANUAL_TRIGGERS, PRESERVED_TRIGGERS
 
 LINUX = "linux"
 WINDOWS = "windows"
@@ -161,7 +160,7 @@ def classify_billing(
         return BillingVerdict(False, "no automatic triggers", [], platforms, 0)
 
     hosted = [p for p in platforms if p != SELF_HOSTED]
-    if groups and not hosted:
+    if groups and not hosted and all(runners):
         return BillingVerdict(
             False, "self-hosted runners only", automatic, platforms, 0
         )
@@ -177,8 +176,8 @@ def classify_billing(
             False, "public repo on standard runners", automatic, platforms, 0
         )
 
-    if not groups:
-        # No `runs-on` anywhere: usually a caller that only `uses:` a reusable
+    if not hosted:
+        # A job names no runner: usually a caller that only `uses:` a reusable
         # workflow. The minutes are real, they are just billed against the
         # callee's runners, so report billable and say the size is unknown.
         return BillingVerdict(

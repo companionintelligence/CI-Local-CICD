@@ -49,6 +49,9 @@ _CHILD_KEY = re.compile(r"^(?P<indent>\s*)(?P<name>[A-Za-z_][\w-]*)\s*:")
 # call this one, rather than merely saving minutes.
 PRESERVED_TRIGGERS = ("workflow_call",)
 
+# Triggers that only fire when someone asks.
+MANUAL_TRIGGERS = {"workflow_dispatch", "repository_dispatch"}
+
 
 class WorkflowParseError(ValueError):
     """The workflow has no usable top-level ``on:`` block."""
@@ -198,6 +201,8 @@ def declared_triggers(text: str) -> List[str]:
 # form is picked up by the continuation scan below.
 _RUNS_ON = re.compile(r"^\s*runs-on\s*:\s*(?P<rest>.*)$")
 _LABEL = re.compile(r"[A-Za-z0-9_.\-]+")
+# A job that calls a reusable workflow. It has no `runs-on:` of its own.
+_CALLS_WORKFLOW = re.compile(r"^\s*uses\s*:\s*[\"']?\S*\.github/workflows/")
 
 
 def _strip_comment(value: str) -> str:
@@ -209,18 +214,25 @@ def _strip_comment(value: str) -> str:
 
 
 def runner_targets(text: str) -> List[List[str]]:
-    """One label group per ``runs-on:`` in the file.
+    """One label group per job in the file.
 
     Grouping is the whole point. ``runs-on: [self-hosted, macos-test]`` is a
     *conjunction* - it selects one self-hosted machine carrying both labels, and
     costs nothing. Flattening it into two labels invents a hosted macOS runner
     and a 10x charge that does not exist.
+
+    An empty group is a job whose runner the file does not name: a call to a
+    reusable workflow, or a ``runs-on:`` mapping. Dropping it would let one job
+    on our hardware vouch for a job that may bill.
     """
     lines, _ = split_lines(text)
     targets: List[List[str]] = []
 
     for i, line in enumerate(lines):
         if line.lstrip().startswith("#"):
+            continue
+        if _CALLS_WORKFLOW.match(line):
+            targets.append([])
             continue
         match = _RUNS_ON.match(line)
         if not match:
@@ -252,8 +264,7 @@ def runner_targets(text: str) -> List[List[str]]:
             label = _strip_comment(follow.lstrip()[2:])
             if label:
                 group.append(label)
-        if group:
-            targets.append(group)
+        targets.append(group)
     return targets
 
 

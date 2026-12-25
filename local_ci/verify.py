@@ -22,7 +22,7 @@ from typing import Dict, List, Optional, Tuple
 from .activity import DEFAULT_WINDOW_DAYS as ACTIVITY_WINDOW_DAYS
 from .activity import RunActivity, fetch_activity
 from .billing import BillingVerdict, classify_billing
-from .policy import MANUAL_TRIGGERS, Policy
+from .policy import Policy
 from .spend import (
     GATED_BILLABLE,
     LIVE_BILLING,
@@ -31,13 +31,13 @@ from .spend import (
     linux_equivalent,
 )
 from .workflows import (
+    MANUAL_TRIGGERS,
     PRESERVED_TRIGGERS,
     WorkflowParseError,
     declared_triggers,
     is_gated,
     restored_triggers,
     runner_labels,
-    runner_targets,
 )
 
 
@@ -148,6 +148,9 @@ class RemoteWorkflow:
     def status(self) -> str:
         """Display bucket for the audit table. **Not** a spend classification.
 
+        ``"free"`` is automatic, not on the keep list, and costs nothing: every
+        job on our own runners, or a public repo on standard ones.
+
         ``"kept"`` is a *policy* label - "we chose not to gate this" - and says
         nothing about whether it costs money. Reading a non-``"BILLING"``
         status as "not billing" is what put CI-Portal's live production
@@ -160,7 +163,7 @@ class RemoteWorkflow:
             return "manual"
         if self.kept:
             return "kept"
-        return "BILLING"
+        return "BILLING" if self.would_bill else "free"
 
 
 @dataclass
@@ -374,7 +377,7 @@ def audit_repo(repo_slug: str, policy: Policy, local_name: str = "") -> RepoAudi
             inputs=dispatch_inputs(text),
             restored=restored_triggers(text),
             runners=runner_labels(text),
-            targets=runner_targets(text),
+            targets=policy.runner_targets(text),
             private=audit.private,
         )
 
@@ -418,7 +421,7 @@ def audit_worktree(
             inputs=dispatch_inputs(text),
             restored=restored_triggers(text),
             runners=runner_labels(text),
-            targets=runner_targets(text),
+            targets=policy.runner_targets(text),
             private=audit.private,
         ))
     return audit
