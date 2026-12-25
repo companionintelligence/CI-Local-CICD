@@ -146,6 +146,8 @@ working in them. `ship` never commits from a clone. It creates a throwaway
 worktree off `origin/<default branch>`, gates there, pushes that, and leaves the
 clone exactly as found. Afterwards it removes that worktree and no other: a stale
 worktree entry the repository already had stays, after a dry run and a real one.
+git's own auto-gc would drop old entries too, so `ship` runs git with it off. A
+dry run still fetches the default branch, but creates and moves no local branch.
 
 A workspace folder that is a linked worktree is another checkout of a repository,
 not one of its own. `ship` skips it, with a note naming its main clone, and so do

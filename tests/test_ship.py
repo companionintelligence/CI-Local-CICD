@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import functools
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -18,6 +17,7 @@ from local_ci.ship import (
     default_branch,
     gate_worktree,
     pr_body,
+    real_runner,
     ship_repo,
     slug,
 )
@@ -222,7 +222,7 @@ class TestShipRepo:
              ("gh", "repo", "view"): CommandResult(0, "dev\n")},
             on_call=self._seed_worktree(wt_root, "CI-Server", {"ci.yml": MAPPING}),
         )
-        ship_repo(repo, Policy(), wt_root, run=run, apply=False)
+        ship_repo(repo, Policy(), wt_root, run=run, apply=True)
         add = run.find("git", "worktree", "add")
         assert add[-1] == "origin/dev"
         assert BRANCH in add
@@ -337,8 +337,7 @@ def real_git(argv, cwd=None):
     """Real git, and a `gh` that never leaves the test."""
     if argv[0] == "gh":
         return CommandResult(0, "main\n" if argv[1] == "repo" else "a-pr-url\n")
-    proc = subprocess.run(argv, cwd=cwd, env=sealed_env(), capture_output=True, text=True)
-    return CommandResult(proc.returncode, proc.stdout, proc.stderr)
+    return real_runner(argv, cwd, sealed_env())
 
 
 @requires_git
@@ -370,6 +369,23 @@ class TestWithRealGit:
         assert self.entries(clone) == ["feature"]
         assert not (tmp_path / "wt" / "Demo").exists()
 
+    @pytest.mark.parametrize("apply,status", [(False, "dry-run"), (True, "shipped")])
+    def test_it_survives_a_due_auto_gc(self, clone, tmp_path, apply, status):
+        """`fetch` and `commit` start that, and it drops the entry as well."""
+        git(clone, "config", "gc.autoDetach", "false")
+        for name in ("one", "two"):
+            commit(clone, name)
+            git(clone, "repack", "-dq")
+        # Due for older git by the packs, for newer git by the expired entry.
+        git(clone, "config", "gc.autoPackLimit", "1")
+        git(clone, "config", "gc.worktreePruneExpire", "now")
+        result = ship_repo(clone, Policy(), tmp_path / "wt", run=real_git, apply=apply)
+        assert result.status == status
+        assert self.entries(clone) == ["feature"]
+        # It really was due: a plain fetch runs it.
+        git(clone, "fetch", "-q", "origin", "main")
+        assert self.entries(clone) == []
+
     def test_it_survives_when_git_refuses_the_removal(self, clone, tmp_path):
         """As git does for a worktree without its .git file."""
         worktree = tmp_path / "wt" / "Demo"
@@ -383,6 +399,46 @@ class TestWithRealGit:
         assert ship_repo(clone, Policy(), tmp_path / "wt", run=run).status == "dry-run"
         assert self.entries(clone) == ["feature"]
         assert not worktree.exists()
+
+    @pytest.mark.parametrize("unpushed", [False, True])
+    def test_a_dry_run_touches_no_local_branch(self, clone, tmp_path, unpushed):
+        """It created the branch, or moved it off commits nobody had pushed."""
+        if unpushed:
+            git(clone, "switch", "-q", "-c", BRANCH)
+            commit(clone, "unpushed")
+            git(clone, "switch", "-q", "main")
+
+        def state():
+            config = (clone / ".git" / "config").read_text(encoding="utf-8")
+            return git(clone, "for-each-ref").stdout, config
+
+        before = state()
+        result = ship_repo(clone, Policy(), tmp_path / "wt", run=real_git)
+        assert result.status == "dry-run"
+        assert state() == before
+
+    @pytest.mark.parametrize("apply", [False, True])
+    def test_a_branch_in_use_fails_a_dry_run_too(self, clone, tmp_path, apply):
+        """git will not move it, so a real run opens no pull request."""
+        git(clone, "worktree", "add", "-q", "-b", BRANCH, str(tmp_path / "theirs"))
+        result = ship_repo(clone, Policy(), tmp_path / "wt", run=real_git, apply=apply)
+        assert result.status == "failed"
+        assert BRANCH in result.detail
+
+    def test_a_dry_run_counts_what_a_real_run_opens(
+        self, clone, tmp_path, monkeypatch, capsys
+    ):
+        """It said "would open 0 PR(s)", whatever it had found."""
+        git(clone.parent, "init", "-q", "No-remote")  # skipped, so not counted
+        monkeypatch.setattr(cli, "ship_repo", functools.partial(ship_repo, run=real_git))
+
+        def output(*flags):
+            cli.main(["--workspace", str(clone.parent), "--policy", str(tmp_path / "none"),
+                      "ship", *flags, "--worktree-root", str(tmp_path / "wt")])
+            return capsys.readouterr().out
+
+        assert "would open 1 PR(s); 0 failed." in output()
+        assert "opened 1 PR(s); 0 failed." in output("--apply")
 
     def test_a_relative_root_does_not_match_another_worktree(
         self, clone, tmp_path, monkeypatch

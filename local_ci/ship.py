@@ -77,10 +77,22 @@ class CommandResult:
 
 Runner = Callable[[Sequence[str], Optional[Path]], CommandResult]
 
+# `fetch` and `commit` start git's own housekeeping when it is due, and that drops
+# old stale worktree entries. It takes both options to stop it: git before 2.29
+# only knows the first, and the first alone does not stop git 2.54.
+NO_AUTO_GC = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"]
 
-def real_runner(argv: Sequence[str], cwd: Optional[Path] = None) -> CommandResult:
+
+def real_runner(
+    argv: Sequence[str], cwd: Optional[Path] = None,
+    env: Optional[Dict[str, str]] = None,
+) -> CommandResult:
+    """Run it, git without its housekeeping. Tests pass an ``env`` of their own."""
+    argv = list(argv)
+    if argv[0] == "git":
+        argv[1:1] = NO_AUTO_GC
     proc = subprocess.run(
-        list(argv), cwd=str(cwd) if cwd else None,
+        argv, cwd=str(cwd) if cwd else None, env=env,
         capture_output=True, text=True,
     )
     return CommandResult(proc.returncode, proc.stdout, proc.stderr)
@@ -319,8 +331,19 @@ def ship_repo(
     remove = ["git", "worktree", "remove", "--force", str(worktree)]
     # A leftover worktree from an interrupted run would otherwise fail the add.
     run(remove, repo_path)
+    checkout = ["-B", branch]
+    if not apply:
+        # `-B` would create the branch, or move it off commits nobody has pushed.
+        checkout = ["--detach"]
+        # A real run cannot move it while a worktree has it checked out. Say so.
+        in_use = run(["git", "for-each-ref", "--format=%(worktreepath)",
+                      f"refs/heads/{branch}"], repo_path).stdout.strip()
+        if in_use:
+            result.status = "failed"
+            result.detail = f"{branch} is checked out at {in_use}"
+            return result
     added = run(
-        ["git", "worktree", "add", "--force", "-B", branch, str(worktree),
+        ["git", "worktree", "add", "--force", *checkout, str(worktree),
          f"origin/{base}"],
         repo_path,
     )
