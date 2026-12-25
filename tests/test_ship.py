@@ -1,11 +1,15 @@
-"""Shipping gating as a PR, driven by a fake command runner."""
+"""Shipping gating as a PR, driven by a fake command runner or by real git."""
 
 from __future__ import annotations
 
+import functools
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 
+from local_ci import cli
 from local_ci.policy import Policy
 from local_ci.ship import (
     BRANCH,
@@ -18,6 +22,7 @@ from local_ci.ship import (
     slug,
 )
 
+from .gitrepo import commit, git, make_checkouts, requires_git, sealed_env
 from .test_workflows import MANUAL_ONLY, MAPPING
 
 
@@ -232,8 +237,8 @@ class TestShipRepo:
             on_call=self._seed_worktree(wt_root, "CI-Server", {"ci.yml": MAPPING}),
         )
         ship_repo(repo, Policy(), wt_root, run=run, apply=False)
-        assert run.ran("git", "worktree", "remove")
-        assert run.ran("git", "worktree", "prune")
+        assert run.calls[-1][0][:3] == ["git", "worktree", "remove"]
+        assert not run.ran("git", "worktree", "prune")
 
     def test_nothing_to_gate_is_skipped(self, tmp_path):
         repo = self._repo(tmp_path)
@@ -326,6 +331,88 @@ class TestShipRepo:
                   run=run, apply=True)
         pr = run.find("gh", "pr", "create")
         assert "$13.46/month" in pr[pr.index("--body") + 1]
+
+
+def real_git(argv, cwd=None):
+    """Real git, and a `gh` that never leaves the test."""
+    if argv[0] == "gh":
+        return CommandResult(0, "main\n" if argv[1] == "repo" else "a-pr-url\n")
+    proc = subprocess.run(argv, cwd=cwd, env=sealed_env(), capture_output=True, text=True)
+    return CommandResult(proc.returncode, proc.stdout, proc.stderr)
+
+
+@requires_git
+class TestWithRealGit:
+    """`ship` works on the worktree it adds, and on no other."""
+
+    @pytest.fixture
+    def clone(self, tmp_path):
+        """Two pushed workflows, and one worktree entry whose folder is gone."""
+        co = make_checkouts(tmp_path / "ws")
+        wf = co.main / ".github" / "workflows"
+        wf.mkdir(parents=True)
+        for name in ("ci.yml", "deploy.yml"):
+            (wf / name).write_text(MAPPING, encoding="utf-8")
+        commit(co.main, "workflows", ".github")
+        git(co.main, "push", "-q", "origin", "main")
+        shutil.rmtree(co.worktree)
+        return co.main
+
+    @staticmethod
+    def entries(clone):
+        return sorted(p.name for p in (clone / ".git").glob("worktrees/*"))
+
+    @pytest.mark.parametrize("apply,status", [(False, "dry-run"), (True, "shipped")])
+    def test_a_stale_entry_survives(self, clone, tmp_path, apply, status):
+        """`git worktree prune` dropped it, on a dry run too."""
+        result = ship_repo(clone, Policy(), tmp_path / "wt", run=real_git, apply=apply)
+        assert result.status == status
+        assert self.entries(clone) == ["feature"]
+        assert not (tmp_path / "wt" / "Demo").exists()
+
+    def test_it_survives_when_git_refuses_the_removal(self, clone, tmp_path):
+        """As git does for a worktree without its .git file."""
+        worktree = tmp_path / "wt" / "Demo"
+
+        def run(argv, cwd=None):
+            result = real_git(argv, cwd)
+            if argv[:3] == ["git", "worktree", "add"]:
+                (worktree / ".git").unlink()
+            return result
+
+        assert ship_repo(clone, Policy(), tmp_path / "wt", run=run).status == "dry-run"
+        assert self.entries(clone) == ["feature"]
+        assert not worktree.exists()
+
+    def test_a_relative_root_does_not_match_another_worktree(
+        self, clone, tmp_path, monkeypatch
+    ):
+        """git takes `wt/Demo` for any one worktree whose path ends that way."""
+        theirs = tmp_path / "theirs" / "wt" / "Demo"
+        git(clone, "worktree", "add", "-q", "-b", "theirs", str(theirs))
+        monkeypatch.chdir(tmp_path)
+        result = ship_repo(clone, Policy(), Path("wt"), run=real_git)
+        assert theirs.exists()
+        assert result.status == "dry-run"
+
+    def test_a_linked_worktree_is_not_shipped(self, clone, tmp_path, monkeypatch, capsys):
+        """`keep` does not know its folder name, so its run pushed the same
+        branch again with the deploy gated."""
+        git(clone, "worktree", "add", "-q", "-b", "other", str(clone.parent / "Demo-other"))
+        policy = tmp_path / "policy.toml"
+        policy.write_text('[workflows]\nkeep = ["Demo/deploy.yml"]\n', encoding="utf-8")
+        monkeypatch.setattr(cli, "ship_repo", functools.partial(ship_repo, run=real_git))
+        cli.main(["--workspace", str(clone.parent), "--policy", str(policy),
+                  "ship", "--apply", "--worktree-root", str(tmp_path / "wt")])
+        out = capsys.readouterr().out
+        assert f"Demo-other: skipped (linked worktree of {clone})" in out
+        assert "opened 1 PR(s); 0 failed." in out
+
+        def pushed(name):
+            return git(clone, "show", f"origin/{BRANCH}:.github/workflows/{name}").stdout
+
+        assert "ci-local:gated" in pushed("ci.yml")
+        assert pushed("deploy.yml") == MAPPING
 
 
 UPLOADER = """\

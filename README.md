@@ -144,7 +144,15 @@ thirty.
 The workspace clones are shared — dirty, on feature branches, with other agents
 working in them. `ship` never commits from a clone. It creates a throwaway
 worktree off `origin/<default branch>`, gates there, pushes that, and leaves the
-clone exactly as found.
+clone exactly as found. Afterwards it removes that worktree and no other: a stale
+worktree entry the repository already had stays, after a dry run and a real one.
+
+A workspace folder that is a linked worktree is another checkout of a repository,
+not one of its own. `ship` skips it, with a note naming its main clone, and so do
+`audit`, `gate`, `restore`, `retention`, `verify` and `docs`. The policy names
+repositories by clone folder, so `CI-Portal/deploy.yml` in `keep` does not protect
+that file in a worktree called `CI-Portal-login`. `plan` and `run` still take a
+linked worktree, because its code is its own.
 
 Default branches are resolved per repo, never assumed: CI-Hub, CI-Marketplace
 and CI-Portal default to `dev`; CI-Browser-Extension, CI-Hermes, CI-OpenClaw and
