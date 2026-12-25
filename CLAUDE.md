@@ -32,7 +32,7 @@ pip install pytest pyyaml
 # no dev server — it's a CLI you invoke directly, not a service
 
 # Run tests (gated by .github/workflows/pr-gate.yml)
-python3 -m pytest -q            # from repo root; 715 tests, about 70s on a dev Mac (2026-12-24)
+python3 -m pytest -q            # from repo root; 719 tests, about 75s on a dev Mac (2026-12-24)
 
 # Build for production
 # no build step — nothing is compiled or bundled
@@ -53,7 +53,7 @@ python3 -m pytest -q            # from repo root; 715 tests, about 70s on a dev 
 ## Cross-repo connections
 
 - `ci-local hooks install` puts a `pre-push` hook in a repo that shells out to `ci-local --repo <repo> run --path <pushing tree>` before every push, replacing that repo's billed GitHub-hosted CI with local checks (bypass: `SKIP_LOCAL_CI=1` or `git push --no-verify`). The hook lives in the git dir all worktrees share; `--path` makes a worktree push check that worktree, not the main clone. Like every other command, `hooks install` and `hooks uninstall` only report what they would change until you pass `--apply`; with it they rewrite `.git/hooks/pre-push` in every matched repo, so preview first or scope with `--repo`. When `core.hooksPath` is set (husky, `.githooks`) git ignores `.git/hooks`, so the hook goes into that directory's `pre-push` as a managed block instead; `ci-local hooks status` shows where git will and will not run it. Every hook names the `ci-local` that installed it and refuses pushes once that file is gone, so run `hooks install --apply` from the main CI-Local-CICD clone: it refuses from a linked worktree or a temp dir unless you pass `--allow-temporary-cli`. Linked worktrees in the workspace are skipped; their main clone manages the shared hook. `--force` puts the block at the top of an existing `.git/hooks/pre-push` (git-lfs's, say), which keeps running; a hook file git tracks or would commit needs `--edit-tracked` with `--repo`.
-- `ci-local ship` opens a gating PR against other repos' real default branches (resolved per repo — e.g. `dev` for CI-Hub/CI-Marketplace/CI-Portal) via a throwaway worktree; it never commits from the shared clone
+- `ci-local ship` opens a gating PR against other repos' real default branches (resolved per repo — e.g. `dev` for CI-Hub/CI-Marketplace/CI-Portal) via a throwaway worktree; it never commits from the shared clone, and it cleans up that worktree only (no `git worktree prune`)
 - `ci-local.toml`'s `repos.aliases` maps a local clone directory to its current GitHub name for repos renamed upstream (e.g. `CI-Applet` → `CI-Capture`)
 - Reads GitHub Actions billing usage CSVs (exported from GitHub billing) to price what gating saves
 

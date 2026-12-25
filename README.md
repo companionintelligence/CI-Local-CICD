@@ -144,7 +144,8 @@ thirty.
 The workspace clones are shared — dirty, on feature branches, with other agents
 working in them. `ship` never commits from a clone. It creates a throwaway
 worktree off `origin/<default branch>`, gates there, pushes that, and leaves the
-clone exactly as found.
+clone exactly as found. Afterwards it removes that worktree and no other: a stale
+worktree entry the repository already had stays, after a dry run and a real one.
 
 Default branches are resolved per repo, never assumed: CI-Hub, CI-Marketplace
 and CI-Portal default to `dev`; CI-Browser-Extension, CI-Hermes, CI-OpenClaw and

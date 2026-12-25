@@ -313,9 +313,12 @@ def ship_repo(
         result.detail = f"fetch failed: {fetched.stderr.strip()[:200]}"
         return result
 
-    worktree = worktree_root / repo
+    # Absolute, because git also takes the end of a path: `wt/CI-Hub` would
+    # remove somebody else's worktree when its path ends that way.
+    worktree = (worktree_root / repo).absolute()
+    remove = ["git", "worktree", "remove", "--force", str(worktree)]
     # A leftover worktree from an interrupted run would otherwise fail the add.
-    run(["git", "worktree", "remove", "--force", str(worktree)], repo_path)
+    run(remove, repo_path)
     added = run(
         ["git", "worktree", "add", "--force", "-B", branch, str(worktree),
          f"origin/{base}"],
@@ -406,10 +409,9 @@ def ship_repo(
         result.detail = result.pr_url
         return result
     finally:
-        if worktree.exists():
-            removed = run(
-                ["git", "worktree", "remove", "--force", str(worktree)], repo_path
-            )
-            if not removed.ok:
-                shutil.rmtree(worktree, ignore_errors=True)
-            run(["git", "worktree", "prune"], repo_path)
+        # Never `git worktree prune`: it drops every stale entry the repository
+        # has, and somebody may still want the others back.
+        if not run(remove, repo_path).ok:
+            # git refuses a damaged worktree, but not one whose folder is gone.
+            shutil.rmtree(worktree, ignore_errors=True)
+            run(remove, repo_path)
