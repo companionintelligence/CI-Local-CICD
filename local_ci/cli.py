@@ -376,7 +376,7 @@ def cmd_ship(args: argparse.Namespace) -> int:
             gating=not args.no_gate,
             write_docs=args.write_docs,
         )
-        if result.status == "shipped":
+        if result.status in ("shipped", "dry-run"):
             shipped += 1
         elif result.status == "failed":
             failed += 1
